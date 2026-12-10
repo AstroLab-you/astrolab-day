@@ -101,16 +101,16 @@ const ASP_PHRASE: Record<AspectType, string> = { conjunction: 'в соедине
 
 // что приносит планета неба: [помогает, мешает, соединение без явного тона]
 const EFFECT: Record<P, [string, string, string]> = {
-  sun: ['уверенность и признание', 'задетое самолюбие', 'желание внимания'],
+  sun: ['уверенность и признание', 'задетое самолюбие', 'желание быть на виду'],
   moon: ['лёгкое настроение', 'раздражительность', 'обострённые чувства'],
   mercury: ['ясные разговоры и договорённости', 'путаница в словах и планах', 'много мыслей и переписки'],
   venus: ['тепло и лёгкость', 'мелкие обиды', 'тяга к приятному'],
   mars: ['энергия и решительность', 'спешка и споры', 'напор и нетерпение'],
-  jupiter: ['удача и новые возможности', 'перебор и лишние обещания', 'подъём и щедрость'],
-  saturn: ['устойчивость и порядок', 'больше нагрузки, меньше отдачи', 'серьёзность и обязательства'],
+  jupiter: ['удача и новые возможности', 'лишние траты и обещания', 'подъём и щедрость'],
+  saturn: ['устойчивость и порядок', 'лишняя нагрузка', 'серьёзность и обязательства'],
   uranus: ['приятные неожиданности', 'внезапные перемены планов', 'неожиданные повороты'],
   neptune: ['вдохновение и чуткость', 'туман и усталость', 'мечтательность'],
-  pluto: ['сила глубоко что-то изменить', 'борьба за контроль', 'сильные чувства'],
+  pluto: ['силы на глубокие перемены', 'борьба за контроль', 'сильные чувства'],
 };
 // где — по полосе. У «Энергии и самочувствия» пусто: «спешка и споры
 // в самочувствии» не по-русски, а заголовок полосы и так над строкой
@@ -375,19 +375,105 @@ export function buildForecast(inp: ForecastInput) {
     };
   }
 
-  // «Энергия и решительность в отношениях.» — что + где по полосе
+  // «Энергия и решительность в отношениях» — что + где по полосе.
+  // Без точки в конце: это строка списка, а не предложение (решение 08.12.2026)
   function textOf(ct: Contrib, sphereId: string): string {
     const eff = EFFECT[ct.transit][ct.tone > 0 ? 0 : ct.tone < 0 ? 1 : 2];
     const where = SPHERE_WHERE[sphereId];
-    return `${eff[0].toUpperCase()}${eff.slice(1)}${where ? ' ' + where : ''}.`;
+    return `${eff[0].toUpperCase()}${eff.slice(1)}${where ? ' ' + where : ''}`;
   }
 
   // «Марс задевает Сатурн в карте — хозяина 7-го дома (партнёр, договоры)»: строка
-  // «почему» показывает, что считается по личной карте, а не общий гороскоп
+  // «почему» показывает, что считается по личной карте, а не общий гороскоп.
+  // Планета задевает саму себя — «Луна на небе задевает Луну в карте»:
+  // без «на небе» строка «Луна задевает Луну» читается как сбой
   function whyOf(ct: Contrib, sphereId: string): string {
     const role = sphereRole[sphereId][ct.natal] ?? '';
     const target = ct.natal === 'asc' ? 'восход карты' : ct.natal === 'mc' ? 'вершину карты' : `${PLANET_ACC[ct.natal as P]} в карте`;
-    return `${NAME[ct.transit]} задевает ${target}${role ? ' — ' + role : ''}`;
+    const who = ct.transit === ct.natal ? `${NAME[ct.transit]} на небе` : NAME[ct.transit];
+    return `${who} задевает ${target}${role ? ' — ' + role : ''}`;
+  }
+
+  /* ===== РАССКАЗ О ДНЕ В СФЕРЕ (решение 08.12.2026) =====
+   * Строки влияний одним списком читались как противоречие: «Спешка и споры
+   * весь день» и «Лёгкое настроение с 12 до 18» — про одни и те же часы.
+   * Теперь в раскрытой сфере 1–5 фраз: сначала фон (влияния на весь день),
+   * потом окна по часам, от утра к вечеру. Окно с тоном против фона —
+   * контраст: «С 12:00 до 18:00 легче: поверх напряжения — лёгкое настроение,
+   * они уравновешивают друг друга». Конец фразы решает тон тех трёх часов,
+   * где окно сильнее всего, по тому же порогу, что статус в day.html
+   * (statusOf): ±0,2 — «уравновешивают», за ним — кто «берёт верх».
+   * Глаголы согласуются только с «напряжение», «хорошее», «они», а не с фразой
+   * влияния: у фраз разный род и число. Строки с планетами остаются в списке
+   * «Почему так» (drivers). Часы — по тому же правилу, что driverWindow
+   * в day.html: отрезки, где сила не меньше половины пиковой. */
+  const MIXED = 0.2;
+  function windowOf(slots: number[]) {
+    const mx = Math.max(0, ...slots);
+    if (mx <= 0) return { from: 0, to: SLOTS - 1 };
+    return { from: slots.findIndex(x => x >= mx / 2), to: SLOTS - 1 - [...slots].reverse().findIndex(x => x >= mx / 2) };
+  }
+  const windowText = (w: { from: number; to: number }) =>
+    w.from === 0 ? `До ${(w.to + 1) * 3}:00` : w.to === SLOTS - 1 ? `С ${w.from * 3}:00 до конца дня` : `С ${w.from * 3}:00 до ${(w.to + 1) * 3}:00`;
+  function storyOf(own: Contrib[], sphereId: string, slotTone: number[]): string[] {
+    const where = SPHERE_WHERE[sphereId];
+    let whereUsed = false;   // «где» — только в первой фразе, дальше и так ясно
+    const W = () => { if (whereUsed || !where) return ''; whereUsed = true; return ' ' + where; };
+    const items = own.map(c => ({ c, w: windowOf(c.slots), peak: Math.max(...c.slots), t: Math.sign(c.tone),
+      say: EFFECT[c.transit][c.tone > 0 ? 0 : c.tone < 0 ? 1 : 2] }));
+    const allDay = items.filter(x => x.w.from === 0 && x.w.to === SLOTS - 1);
+    const windows = items.filter(x => !allDay.includes(x)).sort((a, b) => a.w.from - b.w.from || a.w.to - b.w.to);
+    const out: string[] = [];
+    // фон дня: ровный (тон в пределах ±0,2, как «Неоднозначно») — без знака
+    let num = 0, den = 0;
+    for (const x of allDay) for (const v of x.c.slots) { num += x.t * v; den += v; }
+    const bgTone = den && Math.abs(num / den) > MIXED ? Math.sign(num) : 0;
+    if (allDay.length) {
+      const pos = allDay.filter(x => x.t > 0).map(x => x.say), neg = allDay.filter(x => x.t < 0).map(x => x.say);
+      const neu = allDay.filter(x => x.t === 0).map(x => x.say);
+      const [main, other] = num < 0 ? [neg, pos] : [pos, neg];
+      out.push(`Весь день${W()}: ${[...main, ...neu].join(', ')}${other.length ? `, но есть и ${other.join(', ')}` : ''}.`);
+    }
+    // окна с одинаковыми часами — одной фразой
+    const groups: { w: { from: number; to: number }; items: typeof items }[] = [];
+    for (const x of windows) {
+      const g = groups.find(g => g.w.from === x.w.from && g.w.to === x.w.to);
+      if (g) g.items.push(x); else groups.push({ w: x.w, items: [x] });
+    }
+    // Фон окна — слоями: весь день, сверху — прежние окна. Окно берёт тон
+    // последнего слоя, который накрывает его часы целиком, и само ложится
+    // слоем с тем тоном, какой назвало: «уравновешивают» — ровный,
+    // «берёт верх» — его собственный, «но напряжение сильнее» — прежний.
+    // Иначе после «до 18:00 они уравновешивают друг друга» шло бы
+    // «с 12:00 до 18:00 … поверх хорошего фона», а три окна подряд
+    // начинались бы с «легче: поверх напряжения», хотя его сняло уже первое
+    const layers: { w: { from: number; to: number }; tone: number }[] = [{ w: { from: 0, to: SLOTS - 1 }, tone: allDay.length ? bgTone : 0 }];
+    for (const g of groups) {
+      const h = windowText(g.w), says = g.items.map(x => x.say).join(', ');
+      const sum = g.items[0].c.slots.map((_, j) => g.items.reduce((s, x) => s + x.c.slots[j], 0));
+      const j = sum.indexOf(Math.max(...sum));
+      const ts = new Set(g.items.map(x => x.t));
+      const t = ts.has(1) && ts.has(-1) ? 2 : ts.has(1) ? 1 : ts.has(-1) ? -1 : 0;
+      const cover = layers.filter(l => l.w.from <= g.w.from && l.w.to >= g.w.to);
+      const ctx = cover[cover.length - 1].tone;   // не .at(-1): приложение собирается под chrome90
+      let tone = t;
+      if (t === 2) {
+        // в одни часы и хорошее, и трудное: «то раздражительность, то лёгкое настроение»
+        out.push(`${h}${W()} — то ${g.items.map(x => x.say).join(', то ')}.`);
+        tone = 0;
+      } else if (t && ctx && t !== ctx) {
+        const st = slotTone[j];
+        const even = Math.abs(st) <= MIXED, wins = !even && Math.sign(st) === t;
+        const lead = t > 0 ? (even || wins ? 'легче' : 'чуть легче') : (even || wins ? 'сложнее' : 'чуть сложнее');
+        const end = even ? 'они уравновешивают друг друга'
+          : wins ? (t > 0 ? 'и хорошее берёт верх' : 'и напряжение берёт верх')
+          : (t > 0 ? 'но напряжение сильнее' : 'но хорошее сильнее');
+        out.push(`${h} ${lead}: поверх ${t > 0 ? 'напряжения' : 'хорошего фона'} — ${says}, ${end}.`);
+        tone = even ? 0 : wins ? t : ctx;
+      } else out.push(`${h}${W()} — ${t && ctx === t ? 'ещё и ' : ''}${says}.`);
+      layers.push({ w: g.w, tone });
+    }
+    return out;
   }
 
   // «Луна в трине к вашему Сатурну» — для экранного диктора
@@ -457,6 +543,8 @@ export function buildForecast(inp: ForecastInput) {
       return {
         id: def.id, name: def.name, about: def.about,
         slots: d.S.map((S, j) => ({ strength: percentile(def.id, S), tone: S ? r2(d.toned[j] / S) : 0 })),
+        // рассказ о дне в раскрытой сфере; строки drivers — под «Почему так»
+        story: storyOf(own, def.id, d.S.map((S, j) => S ? r2(d.toned[j] / S) : 0)),
         drivers: own.map(c => ({ transit: c.transit, aspect: c.aspect, natal: c.natal, tone: c.tone,
           text: textOf(c, def.id), why: whyOf(c, def.id), label: labelOf(c), slots: c.slots.map(r3) })),
       };

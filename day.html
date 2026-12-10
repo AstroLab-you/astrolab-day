@@ -288,6 +288,14 @@
   .driver-why { font-size: 12px; color: var(--muted); line-height: 1.3; }
   .driver-when { font-weight: 600; color: var(--accent); }
   .drivers-empty { font-size: 14px; color: var(--muted); }
+  /* рассказ о дне в сфере (решение 08.12.2026): фон, потом окна по часам;
+     строки с планетами свёрнуты под «Почему так» */
+  .story { margin: 2px 0 6px; }
+  .story p { font-size: 15px; color: var(--text); line-height: 1.45; margin: 0 0 6px; }
+  .why-box summary { display: inline-block; font-size: 13px; color: var(--accent); cursor: pointer; list-style: none; padding: 4px 0 8px; }
+  .why-box summary::-webkit-details-marker { display: none; }
+  .why-box summary::after { content: '›'; display: inline-block; margin-left: 6px; transition: transform .2s; }
+  .why-box[open] summary::after { transform: rotate(90deg); }
 
   /* ===== АНИМАЦИИ И ДОСТУПНОСТЬ ===== */
   @media (prefers-reduced-motion: reduce) {
@@ -928,6 +936,7 @@
   const REDUCED = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   let current = DATA ? DATA.days.length - 1 : 0;   // сегодня — последний день, вперёд не показываем
   let openId = null;   // раскрытая сфера; переживает смену дня
+  let whyOpen = false; // открыт ли «Почему так» в раскрытой сфере
 
   // ===== ТОН =====
 
@@ -1161,10 +1170,19 @@
         </li>`;
       }).join('');
     }
+    // Рассказ о дне (решение 08.12.2026): строки одним списком читались как
+    // противоречие («спешка и споры весь день» и «лёгкое настроение с 12 до 18»).
+    // Рассказ собирает движок (storyOf в forecast.ts); строки с планетами
+    // и часами — под «Почему так». Старый расчёт без story — прежний список
+    const story = sphere.story && sphere.story.length && sphere.drivers && sphere.drivers.length
+      ? `<div class="story">${sphere.story.map(x => `<p>${x}</p>`).join('')}</div>` : '';
+    const list = story
+      ? `<details class="why-box"${whyOpen ? ' open' : ''}><summary>Почему так</summary><ul class="drivers">${drivers}</ul></details>`
+      : `<ul class="drivers">${drivers}</ul>`;
     box.innerHTML = `<div class="sphere-detail-inner"><div class="sphere-detail-body">
       <p class="detail-about">${sphere.about}</p>
       <div class="day-scale" role="img" aria-label="${scaleLabel}">${scale}</div>
-      <ul class="drivers">${drivers}</ul>
+      ${story}${list}
     </div></div>`;
     return box;
   }
@@ -1194,6 +1212,10 @@
     if (pinned) track('driver.tap', { sphere: li.closest('.sphere-detail').id.slice(3) });
   });
 
+  // «Почему так» открыли — остаётся открытым и после перестройки раз в 3 часа
+  // и в других сферах (whyOpen — рядом с openId). toggle не всплывает,
+  // поэтому ловим на погружении
+  el.spheres.addEventListener('toggle', e => { if (e.target.classList && e.target.classList.contains('why-box')) whyOpen = e.target.open; }, true);
   function toggleSphere(id) {
     pinned = null; highlight(null);
     openId = openId === id ? null : id;
@@ -1628,15 +1650,10 @@
     return null;
   }
 
-  // «с 14:20 до 21:05», «до 05:10 (началась вчера в 23:40)», «весь день»
-  function vocText(v, today) {
-    const a = moonParts(v.from), b = moonParts(v.to);
-    const startTxt = a.ymd === shiftYmd(today, -1) ? `вчера в ${a.hm}` : `${dayWord(a)} в ${a.hm}`;
-    const endTxt = b.ymd === shiftYmd(today, 1) ? `завтра, ${b.hm}` : `${dayWord(b)}, ${b.hm}`;
-    if (a.ymd < today && b.ymd > today) return 'весь день';
-    if (a.ymd < today) return `до ${b.hm} (началась ${startTxt})`;
-    if (b.ymd > today) return `с ${a.hm} до ${endTxt}`;
-    return `с ${a.hm} до ${b.hm}`;
+  // конец периода от дня base: «21:05», «завтра, 03:00», «12 декабря, 19:05»
+  function vocEnd(v, base, today) {
+    const b = moonParts(v.to);
+    return b.ymd === base ? b.hm : b.ymd === shiftYmd(today, 1) ? `завтра, ${b.hm}` : `${dayWord(b)}, ${b.hm}`;
   }
 
   function renderMoon() {
@@ -1647,17 +1664,21 @@
       + `<b>${phaseName(r.now.elong)}</b><span>Освещено ${Math.round(r.now.lit * 100)}%</span>`
       + `<span>Луна ${vo(SIGN_IN[MOON_SIGNS[r.now.sign]])}${house ? ` · ${house}-й дом вашей карты (${HOUSE_ABOUT[house]})` : ''}</span></div></div>`;
 
-    // Луна без курса: сейчас, сегодня, иначе — следующая
+    // Луна без курса (решение 09.12.2026): блок только когда она без курса
+    // сейчас, позже сегодня или завтра — и сразу с практическим смыслом.
+    // Раньше блок стоял всегда: «Сегодня нет. Следующая…» и под ним одно
+    // и то же определение каждый день, пользы читателю никакой
+    const tomorrow = shiftYmd(today, 1);
     const cur = r.voc.find(v => v.from <= now && v.to > now);
-    const todays = r.voc.filter(v => moonParts(v.from).ymd <= today && moonParts(v.to).ymd >= today);
-    const next = r.voc.find(v => v.from > now && moonParts(v.from).ymd > today);
-    let voc;
-    if (cur) {
-      const end = moonParts(cur.to);
-      voc = `<p><b>Сейчас Луна без курса</b> — до ${end.ymd === today ? end.hm : `${dayWord(end)}, ${end.hm}`}, потом она перейдёт ${vo(MOON_SIGNS_TO[(cur.sign + 1) % 12])}.</p>`;
-    } else if (todays.length) voc = `<p>Сегодня ${todays.map(v => vocText(v, today)).join(' и ')}.</p>`;
-    else voc = `<p>Сегодня нет.${next ? ` Следующая — ${dayWord(moonParts(next.from))}, ${vocText(next, moonParts(next.from).ymd)}.` : ''}</p>`;
-    voc += '<p class="mn-note">Луна уже сделала все аспекты в своём знаке и ещё не перешла в следующий. По традиции в это время важное не начинают: договоры, крупные покупки, старт дел.</p>';
+    const later = r.voc.filter(v => v.from > now && moonParts(v.from).ymd === today);
+    const tmr = r.voc.filter(v => moonParts(v.from).ymd === tomorrow);
+    const span = (v, base) => `с ${moonParts(v.from).hm} до ${vocEnd(v, base, today)}`;
+    const vocLines = [];
+    if (cur) vocLines.push(`Сейчас и до ${vocEnd(cur, today, today)}.`);
+    if (later.length) vocLines.push(`Сегодня ${later.map(v => span(v, today)).join(' и ')}.`);
+    if (tmr.length) vocLines.push(`Завтра ${tmr.map(v => span(v, tomorrow)).join(' и ')}.`);
+    const voc = vocLines.length ? `<div class="mn-block"><h3>Луна без курса</h3>${vocLines.map(x => `<p>${x}</p>`).join('')}`
+      + '<p class="mn-note">По традиции начатое в эти часы не доходит до результата: договоры, крупные покупки и новые дела лучше перенести.</p></div>' : '';
 
     const upcoming = r.phases.filter(p => p.ms > now).slice(0, 4);
     const phasesTxt = `<ul class="mn-phases">${upcoming.map(p => {
@@ -1681,7 +1702,7 @@
       + `<div class="mn-grid">${cells.join('')}</div><p class="mn-day-info" id="mn-day-info" aria-live="polite">${moonDayInfo(r, moonSel)}</p>`;
 
     moonEl.body.innerHTML = nowTxt
-      + `<div class="mn-block"><h3>Луна без курса</h3>${voc}</div>`
+      + voc
       + `<div class="mn-block"><h3>Ближайшие фазы</h3>${phasesTxt}</div>`
       + `<div class="mn-block">${monthTxt}</div>`;
   }
@@ -1929,6 +1950,7 @@
     track('profile.saved');   // сами данные не уходят: у события нет полей для них
     // новый день считается с нуля: смотреть его надо с шапки и колеса
     updateCard(); closeSettings(true); compute();
+    checkBirthday();   // сменили дату — может, сегодня праздник
   });
 
   // ===== ОБНОВЛЕНИЯ =====
@@ -2107,13 +2129,47 @@
     } catch (e) { /* без сети объявления подождут */ }
   }
 
+  // ===== ПОДАРОК КО ДНЮ РОЖДЕНИЯ =====
+  // В день рождения (по дате из «Данных рождения», по московскому календарю)
+  // — карточка-поздравление с общим кодом. В сеть приложение за этим не
+  // ходит: дата рождения остаётся в телефоне (Политика, п. 3.6). Код один
+  // на всех и сам по себе ничего не даёт — сайт примет его, только если
+  // у человека в разборе день рождения был в последние 30 дней.
+  // Код должен быть в списке «общие коды» в панели астролога; сменили его
+  // здесь — старый в панели оставить, пока живут прежние версии приложения.
+  // Тексты — править здесь. {код} подставляется сам.
+  const BIRTHDAY_CODE = 'ДЕНЬРОЖДЕНИЯ';
+  const BIRTHDAY_TEXT = {
+    kicker: 'С днём рождения',
+    title: 'С днём рождения! Тебе подарок — 500 ₽ на разбор',
+    body: 'Впиши код {код} в поле «Промокод» при заказе на сайте. Подарок — для разбора человека, у которого день рождения был в последние 30 дней.',
+    go: 'Подарок ждёт на сайте',
+    url: 'https://astrolab.you/login.html'
+  };
+  const leapYear = y => (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
+  // 29 февраля в невисокосный год празднуем 28-го — так же считает сайт
+  function birthdayToday(date) {
+    const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Moscow', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+    if (!date || date >= today) return false;
+    let md = date.slice(5);
+    if (md === '02-29' && !leapYear(Number(today.slice(0, 4)))) md = '02-28';
+    return today.slice(5) === md ? today.slice(0, 4) : false;
+  }
+  function checkBirthday() {
+    const year = APP && profile && birthdayToday(profile.date);
+    if (!year) return;
+    // ключ с годом: скрытое поздравление не вернётся до следующего праздника
+    offerNotice({ key: `bday-${year}`, kicker: BIRTHDAY_TEXT.kicker, title: BIRTHDAY_TEXT.title,
+      body: BIRTHDAY_TEXT.body.replace('{код}', BIRTHDAY_CODE), linkUrl: BIRTHDAY_TEXT.url, linkLabel: BIRTHDAY_TEXT.go });
+  }
+
   if (APP) {
     el.updateStatus.textContent = APP_CHANNEL === 'rustore' ? `Версия ${APP_VERSION}. RuStore обновляет приложение сам.` : `Версия ${APP_VERSION}`;
     el.wheelCard.hidden = true;   // данные рождения — в меню
     el.moonChip.disabled = false;   // плашка с Луной открывает лунный календарь
     // возврат с «Неба» — не новое открытие приложения; без согласия track() ничего не пишет
     if (!RETURNING) track('app.open');
-    flush(); loadFeed();
+    flush(); loadFeed(); checkBirthday();
     updateCard();
     if (profile) compute(); else { showPending(todayIn(deviceTz())); el.status.textContent = ''; openSettings(); }
     if (APP_CHANNEL === 'github') checkUpdate(true);

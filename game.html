@@ -25,7 +25,10 @@
   раз, при первом экипаже; дальше игрок — ключ от сервера (save.secret).
   Собрать экипаж — со старта или пересадкой на любой стоянке; сесть —
   по коду друга. Ушёл из экипажа — летит один с того же места
-  (leaveSnapshot). В демо экипаж выключен: настоящую базу оно не трогает,
+  (leaveSnapshot). Капитан может высадить любого (/kick) — прежде всего
+  фантом: запись того, кто переустановил приложение и потерял ключ;
+  место освобождается, и человек садится снова тем же кодом. Высаженный
+  при следующем обновлении летит один с того же места, как ушедший сам. В демо экипаж выключен: настоящую базу оно не трогает,
   для проверки — свой сервер в localStorage astrolab_api.
 
   Откуда шаги: плагин Steps (app/android) — Health Connect за 30 дней
@@ -382,6 +385,7 @@
   .mate b { display: block; font-size: 14px; }
   .mate span { color: var(--muted); font-size: 12px; }
   .mate .tag { margin-left: auto; font-size: 11px; color: var(--gold-soft); font-weight: 700; }
+  .mate .kick { all: unset; margin-left: auto; padding: 6px 10px; border-radius: 99px; border: 1px solid var(--tile-line); color: var(--muted); font: 700 12px var(--font); cursor: pointer; }
   .mate.empty { border-style: dashed; color: var(--muted); justify-content: center; }
   .code { text-align: center; font: 800 28px/1.2 ui-monospace, 'SF Mono', Menlo, monospace; letter-spacing: .12em; color: var(--gold-pale); padding: 10px; border-radius: 14px;
     background: var(--gold-tint); border: 1px dashed var(--gold-edge); user-select: text; -webkit-user-select: text; }
@@ -956,6 +960,20 @@ function legName(u) {
   return `${STOPS[k][1]} → ${next}`;
 }
 const UP_NAME = { engine: 'двигатель', cabin: 'каюту', tank: 'бак', radar: 'радар', crew: 'корабль на троих', solo: 'корабль' };
+// На стоянке шаги копятся на улучшение с посадки, ещё до выбора и голосования
+// (решение 09.12.2026). Без этой строки корабль, который после голосования
+// сразу взлетел, выглядел так, будто стоянку пропустили: «из» — цена того,
+// за что голосуете (или первого улучшения в меню)
+function savedLine(k) {
+  const mine = myVote(k), want = pendingUp || (mine && mine.choice) || null, have = S.credit;
+  const ups = options(S).filter(o => o.cost > 0);
+  const o = ups.find(x => x.choice === want) || ups.find(x => x.choice !== 'crew') || ups[0];
+  if (!o) return `Накоплено на стоянке: ${fmt(have)} ${stepsWord(have)}`;
+  return have >= o.cost ? `Накоплено на стоянке: ${fmt(have)} — на ${UP_NAME[o.choice]} уже хватает`
+    : `Накоплено на стоянке: ${fmt(have)} из ${fmt(o.cost)}`;
+}
+// решение принято, и накопленного хватило — корабль взлетает сразу
+const DONE_UP = { engine: 'двигатель поставлен', cabin: 'каюта готова', tank: 'бак поставлен', radar: 'радар поставлен', crew: 'корабль на троих построен' };
 function paintHud() {
   hud.hidden = false;
   const t = today(), now = Math.max(save.steps[t] || 0, phone[t] || 0);
@@ -985,6 +1003,7 @@ function paintHud() {
   }
   else if (pendingUp) { title = `Развилка: ${STOPS[k][1]}`; note = 'Другой путь — стрелкой на карте'; }
   else { title = `Стоянка: ${STOPS[k][1]}`; note = 'Нажмите, чтобы выбрать улучшение'; }
+  if (S.phase === 'stop' && k > 0 && !picked) note = savedLine(k) + (note ? '<br>' + note : '');
   if (stepsState === 'web') note = 'Шаги считаются только в приложении';
   else if (stepsState === 'denied') note = 'Нет доступа к шагам: разрешите его на экране дня, в меню «Шаги за сегодня»';
   else if (stepsState === 'none') note = 'В этом телефоне нет счётчика шагов';
@@ -1185,14 +1204,17 @@ function openCrew() {
   const week = c => c.week.reduce((a, d) => a + d.steps, 0);
   const invite = `Летим к Плутону! Сядь ко мне в корабль: Astrolab «прогноз на день» → Полёт к планетам → «У меня есть код». Код: ${sh.inviteCode}`;
   const stage = buildStage(S.at);   // корабль ещё строится — в шапке тот же этап, что на карте
+  const captain = !!(sh.crew.find(c => c.me) || {}).captain;   // капитан высаживает остальных
   sheet.innerHTML = `${SHEET_TOP}
     <div class="head">${stage ? `<img src="${IMG}${STAGES[stage - 1]}.webp" alt="Корабль строится">` : rig({ ...shipLook(S), crew: G.crew, w: 54, flame: 0 })}<div><h4>Экипаж · ${sh.crew.length} из ${sh.seats}</h4>
       <p>Шаги всех складываются, апгрейды — голосованием. Шаги каждого видит только экипаж.</p></div></div>
-    <div class="crew">${sh.crew.map(c => `<div class="mate">${face(c.hero)}<div><b>${esc(c.nickname)}${c.me ? ' (вы)' : ''}</b>
-      <span>за неделю ${fmt(week(c))} ${stepsWord(week(c))}</span></div>${c.captain ? '<span class="tag">капитан</span>' : ''}</div>`).join('')}
+    <div class="crew">${sh.crew.map((c, i) => `<div class="mate">${face(c.hero)}<div><b>${esc(c.nickname)}${c.me ? ' (вы)' : ''}</b>
+      <span>за неделю ${fmt(week(c))} ${stepsWord(week(c))}</span></div>${c.captain ? '<span class="tag">капитан</span>'
+        : captain && !c.me ? `<button type="button" class="kick" data-i="${i}">Высадить</button>` : ''}</div>`).join('')}
       ${free ? `<div class="mate empty">Свободно мест: ${free}</div>` : ''}</div>
     ${free ? `<div class="q">Код для друзей</div><div class="code">${sh.inviteCode.slice(0, 4)} ${sh.inviteCode.slice(4)}</div>
       <button type="button" class="cta" id="copy">Скопировать приглашение</button>` : `<p class="small">${cabinNote(sh.seats)}</p>`}
+    ${captain && !free ? '<p class="small">Кто-то переустановил приложение и не может сесть обратно? Высадите его прежнюю запись — освободится место, и здесь появится код.</p>' : ''}
     <button type="button" class="link" id="me">Сменить ник и героя</button>
     <button type="button" class="link danger" id="leave">Покинуть экипаж</button>
     <button type="button" class="link danger" id="forget">Удалить мои данные из экипажа</button>`;
@@ -1200,6 +1222,11 @@ function openCrew() {
   if (copy) copy.addEventListener('click', async () => {
     try { await navigator.clipboard.writeText(invite); toast('Приглашение скопировано'); } catch (e) { toast('Код: ' + sh.inviteCode); }
   });
+  sheet.querySelectorAll('.kick').forEach(b => b.addEventListener('click', () => {
+    const i = +b.dataset.i, c = sh.crew[i];
+    confirmSheet(`Высадить ${esc(c.nickname)}? Его шаги останутся кораблю, а сам он полетит один с этого места. Сесть снова он сможет по коду, если будет место.`,
+      'Высадить', () => kickMate(i, c.nickname));
+  }));
   sheet.querySelector('#me').addEventListener('click', openMe);
   sheet.querySelector('#leave').addEventListener('click', () => confirmSheet(
     'Покинуть экипаж? Дальше полетите один с этого же места. Двигатель и бак будут как у одиночки на этом участке пути, шаги в баке делятся поровну.',
@@ -1293,6 +1320,16 @@ function becomeSolo(snap) {
   save.crew = null; pendingUp = null; pickWay = null; persist();
   refresh(true);
 }
+// капитан высаживает: номер в списке и ник — сервер сверит, что список не поменялся
+async function kickMate(i, nickname) {
+  closeSheet();
+  try {
+    const v = await api('POST', '/kick', { member: i, nickname, today: today() });
+    save.crew.view = v; persist();
+    toast(`${nickname} высажен`);
+  } catch (e) { toast(e.message); }
+  refresh(false);
+}
 async function leaveCrew() {
   closeSheet();
   const snap = leaveSnapshot(S, G.ship.crew.length);
@@ -1355,21 +1392,31 @@ function crewProfile(what, code, preview, hook) {
 }
 
 // код друга → кто зовёт → ник и согласие → на борт
+// Код набирают с русской клавиатуры: Х, Е, Р, К, Т неотличимы от латинских.
+// Двойники заменяем — иначе код «XEPK DQNT» молча не проходил (Никита, 2026-11-30).
+const CYR_TWINS = { А: 'A', В: 'B', Е: 'E', К: 'K', М: 'M', Н: 'H', О: 'O', Р: 'P', С: 'C', Т: 'T', У: 'Y', Х: 'X' };
+const latinCode = v => v.replace(/[\s-]/g, '').toUpperCase().replace(/[А-ЯЁ]/g, ch => CYR_TWINS[ch] || ch);
 function joinByCode(fromSolo) {
   sheet.innerHTML = `${SHEET_TOP}
     <div class="head">${rig({ seats: 3, crew: [save.hero], w: 54, flame: 0 })}<div><h4>Код друга</h4>
       <p>${fromSolo && save.start ? 'Свой одноместный корабль останется: в экипаже вы полетите с друзьями с их места.' : '8 букв и цифр из приглашения.'}</p></div></div>
-    <label class="field">Код корабля<input id="code" class="code-in" maxlength="9" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXX XXXX"></label>
+    <label class="field">Код корабля<input id="code" class="code-in" maxlength="9" enterkeyhint="go" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXX XXXX"></label>
     <div class="err" role="alert"></div>
     <button type="button" class="cta" id="find">Найти корабль</button>
     <button type="button" class="cta ghost" id="no">Отмена</button>`;
-  const inp = sheet.querySelector('#code'), err = sheet.querySelector('.err');
-  sheet.querySelector('#find').addEventListener('click', async () => {
-    const code = inp.value.replace(/\s/g, '').toUpperCase();
-    if (!/^[2-9A-HJKMNP-Z]{8}$/.test(code)) { err.textContent = 'Код — 8 букв и цифр, без 0, 1, I, L и O'; return; }
+  const inp = sheet.querySelector('#code'), err = sheet.querySelector('.err'), find = sheet.querySelector('#find');
+  // ошибку видно и при открытой клавиатуре: она закрывает надпись под полем
+  const fail = m => { err.textContent = m; toast(m); };
+  inp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); find.click(); } });
+  find.addEventListener('click', async () => {
+    if (find.disabled) return;
+    inp.blur();
+    const code = latinCode(inp.value);
+    if (!/^[2-9A-HJKMNP-Z]{8}$/.test(code)) { fail('Код — 8 латинских букв и цифр, без 0, 1, I, L и O'); return; }
+    find.disabled = true;
     try {
       const p = await api('GET', '/invite/' + code);
-      if (p.crew.length >= p.seats) { err.textContent = 'На этом корабле нет свободных мест'; return; }
+      if (p.crew.length >= p.seats) { fail('На этом корабле нет свободных мест'); return; }
       const pic = rig({ seats: p.seats, crew: [...p.crew.map(c => c.hero), save.hero], w: 54, flame: 0 });
       sheet.innerHTML = `${SHEET_TOP}
         <div class="head">${pic}<div><h4>Зовут на корабль</h4><p>На борту: ${p.crew.map(c => esc(c.nickname)).join(', ')}. Свободно мест: ${p.seats - p.crew.length}.</p></div></div>
@@ -1377,7 +1424,8 @@ function joinByCode(fromSolo) {
         <button type="button" class="cta" id="yes">Лечу с ними</button><button type="button" class="cta ghost" id="no">Отмена</button>`;
       sheet.querySelector('#yes').addEventListener('click', () => crewProfile('join', code, pic));
       sheet.querySelector('#no').addEventListener('click', closeSheet);
-    } catch (e) { err.textContent = e.status === 404 ? 'Корабль с таким кодом не найден' : e.message; }
+    } catch (e) { fail(e.status === 404 ? 'Корабль с таким кодом не найден' : e.message); }
+    finally { find.disabled = false; }
   });
   sheet.querySelector('#no').addEventListener('click', closeSheet);
   sheet.classList.add('on');
@@ -1583,8 +1631,16 @@ function next() {
   }
 }
 
+// на какой планете стояли без решения при прошлом пересчёте: одиночка пишет
+// выбор в save.choices до refresh, поэтому сравниваем с запомненным, а не с G
+let undecidedAt = null;
 function refresh(first) {
+  const waited = undecidedAt;
   compute();
+  // решение принято, и накопленного на стоянке хватило — корабль уже в пути
+  if (S && waited != null && DONE_UP[G.choices[waited]] && (S.stop > waited || S.phase !== 'stop'))
+    toast(`Шагов хватило — ${DONE_UP[G.choices[waited]]}, летим`);
+  undecidedAt = S && S.phase === 'stop' && S.stop > 0 && !G.choices[S.stop] ? S.stop : null;
   if (!S || (S.stop === 0 && S.phase === 'stop' && !G.choices[0])) { hud.hidden = true; crewBtn.hidden = true; showStart(); return; }
   if (first) { shown = Math.min(G.seen.u || 0, S.at); lastLanded = null; drawShipIfChanged(); render(shown, true); }
   paintHud();
@@ -1621,7 +1677,7 @@ async function load(first) {
   phone = h;
   if (save.crew) await syncCrew(h);
   else { mergeSteps(h); persist(); }
-  if (becomeSoloLater) { const snap = becomeSoloLater; becomeSoloLater = null; toast('Экипажа больше нет — летим одни'); becomeSolo(snap); return; }
+  if (becomeSoloLater) { const snap = becomeSoloLater; becomeSoloLater = null; toast('Вы больше не в экипаже — летим одни'); becomeSolo(snap); return; }
   refresh(first);
 }
 
