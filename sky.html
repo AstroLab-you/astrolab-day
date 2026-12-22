@@ -15,7 +15,9 @@
   Откуда что берётся:
     • куда смотрит телефон — датчик ориентации (deviceorientationabsolute:
       компас + гироскоп + акселерометр). Нет компаса — небо водят пальцем;
-      компас ошибается на 5–15° — горизонтальный свайп его подправляет;
+      компас ошибается на 5–15° — горизонтальный свайп его подправляет.
+      На iPhone (веб-версия) датчики — только после разрешения по нажатию
+      «Датчики», север — из webkitCompassHeading;
     • где человек — GPS, запоминается в телефоне и никуда не уходит;
     • звёзды и созвездия — app/sky.json (d3-celestial, BSD-3), J2000;
     • планеты — Swiss Ephemeris в WebAssembly, тот же движок, что считает
@@ -555,6 +557,28 @@
   }
 
   let gotAbsolute = false, gotRelative = false;
+  /* iPhone (веб-версия с экрана «Домой»): датчики выдаются только после
+     вопроса «Разрешить доступ к движению и ориентации?», и задать его можно
+     лишь по нажатию — поэтому до него небо водят пальцем, а кнопка внизу
+     зовёт «Датчики». Север iOS сообщает отдельно — webkitCompassHeading,
+     а alpha у него от случайного начала. Оба отсчёта — повороты вокруг
+     вертикали, значит разница между ними постоянна: ловим её, пока
+     телефон лежит почти плашмя (там курс однозначен — куда смотрит верх
+     экрана), и дальше просто прибавляем к alpha. Пока не поймали — режим
+     «наклон», как у телефонов без компаса. */
+  const IOS_ASK = typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function';
+  let iosNorth = null;   // поправка alpha → «0 = север», °
+  function iosHeading(e) {
+    if (e.webkitCompassHeading == null || e.webkitCompassHeading < 0) return;
+    if (Math.abs(e.beta) > 40 || Math.abs(e.gamma) > 40) return;
+    const off = ((360 - e.webkitCompassHeading - e.alpha) % 360 + 360) % 360;
+    // поймали север: свайпы, которыми подгоняли «наклон», больше не нужны —
+    // возвращаем запомненную поправку компаса
+    if (iosNorth == null) { iosNorth = off; azOffset = store.get('astrolab_sky_az_offset') || 0; return; }
+    // сглаживание по кругу: 359° и 1° — соседи
+    const d = ((off - iosNorth + 540) % 360) - 180;
+    iosNorth = (iosNorth + d * 0.1 + 360) % 360;
+  }
   window.addEventListener('deviceorientationabsolute', e => {
     if (e.alpha == null) return;
     gotAbsolute = true;
@@ -563,26 +587,40 @@
   window.addEventListener('deviceorientation', e => {
     if (e.alpha == null || gotAbsolute) return;
     gotRelative = true;
+    iosHeading(e);
+    const north = iosNorth != null;
     // absolute: true — тот же компас по старому имени события
-    if (mode !== 'drag') { mode = e.absolute ? 'compass' : 'tilt'; R = matrixFromEuler(e.alpha, e.beta, e.gamma); }
+    if (mode !== 'drag') { mode = e.absolute || north ? 'compass' : 'tilt'; R = matrixFromEuler(e.alpha + (north ? iosNorth : 0), e.beta, e.gamma); }
   }, true);
 
   // через полторы секунды решаем, что есть у телефона
   function chooseMode(initial) {
     if (gotAbsolute || gotRelative) {
-      mode = gotAbsolute ? 'compass' : 'tilt';
-      say(mode === 'compass'
+      mode = gotAbsolute || iosNorth != null ? 'compass' : 'tilt';
+      if (IOS_ASK && mode === 'tilt') say('Наведите телефон на небо. Чтобы небо встало по сторонам света, подержите телефон секунду почти плашмя. Если картинка сдвинута — проведите пальцем влево или вправо.', 9000);
+      else say(mode === 'compass'
         ? 'Наведите телефон на небо. Если картинка сдвинута — проведите пальцем влево или вправо, чтобы подправить компас. Уплывает — поводите телефоном восьмёркой.'
         : 'Компас недоступен: проведите пальцем влево или вправо, чтобы развернуть небо по сторонам света.', 9000);
+    } else if (IOS_ASK) {
+      mode = 'drag';
+      say('Чтобы небо поворачивалось вслед за телефоном, нажмите «Датчики» внизу и разрешите доступ к движению. Пока — водите пальцем.', 9000);
     } else {
       mode = 'drag';
       say('Датчиков нет — водите небо пальцем.', 6000);
     }
     ui.mode.textContent = mode === 'drag' ? 'Датчики' : 'Пальцем';
-    ui.mode.hidden = !(gotAbsolute || gotRelative);
+    ui.mode.hidden = !(gotAbsolute || gotRelative || IOS_ASK);
     if (initial) track('sky.open', { mode: mode === 'drag' ? 'drag' : 'compass' });
   }
-  ui.mode.addEventListener('click', () => {
+  ui.mode.addEventListener('click', async () => {
+    // iPhone: первый раз — спросить разрешение (только по нажатию) и дождаться событий
+    if (mode === 'drag' && IOS_ASK && !gotRelative) {
+      let answer = 'denied';
+      try { answer = await DeviceOrientationEvent.requestPermission(); } catch (e) { /* отказ или не по нажатию */ }
+      if (answer !== 'granted') { say('Доступ к движению не дан — водите небо пальцем.', 6000); return; }
+      setTimeout(() => chooseMode(false), 1000);
+      return;
+    }
     if (mode === 'drag') { mode = gotAbsolute ? 'compass' : 'tilt'; Rs = null; }
     else { mode = 'drag'; const v = viewDir(); viewAz = v.az; viewAlt = v.alt; }
     ui.mode.textContent = mode === 'drag' ? 'Датчики' : 'Пальцем';
@@ -604,7 +642,9 @@
     if (!drag) return;
     const moved = Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0);
     if (moved < 8 && Date.now() - drag.t < 500) pick(e.clientX, e.clientY);
-    if (mode !== 'drag') store.set('astrolab_sky_az_offset', azOffset);
+    // поправка компаса переживает сеанс; у «наклона» начало отсчёта своё
+    // на каждый запуск (iPhone до поимки севера) — его подгонку не храним
+    if (mode === 'compass') store.set('astrolab_sky_az_offset', azOffset);
     drag = null;
   });
 

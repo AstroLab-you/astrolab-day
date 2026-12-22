@@ -3,6 +3,10 @@
 #
 #   ./build.sh                  → dist/astrolab-day-<версия>.apk (для GitHub)
 #   CHANNEL=rustore ./build.sh  → dist/astrolab-day-<версия>-rustore.apk (для RuStore)
+#   CHANNEL=web ./build.sh      → dist/astrolab-day-<версия>-web.tar.gz — веб-версия для
+#                                 iPhone (astrolab.you/app/): без Gradle, без игры и шагов,
+#                                 с манифестом, иконками и sw.js из web/. Её кладёт в релиз
+#                                 release.sh, а на сайт забирает deploy/publish.sh
 #   ./build.sh www              → только www/ — проверить страницы в браузере без Gradle
 #   BETA=1 ./build.sh           → dist/astrolab-day-<версия>-beta.apk — для своих телефонов:
 #                                 в игре кнопка «+500 шагов» для проверки. Не для релиза:
@@ -27,10 +31,11 @@ VERSION=$(node -p "require('./package.json').version")
 # канал: github — обновления из релизов GitHub; rustore — обновляет RuStore,
 # ссылок на APK со стороны нет (правила магазина). APK — …-rustore.apk
 CHANNEL=${CHANNEL:-github}
-case "$CHANNEL" in github) SUFFIX="" ;; rustore) SUFFIX="-rustore" ;; *) echo "CHANNEL: github или rustore" >&2; exit 1 ;; esac
+case "$CHANNEL" in github) SUFFIX="" ;; rustore) SUFFIX="-rustore" ;; web) SUFFIX="-web" ;; *) echo "CHANNEL: github, rustore или web" >&2; exit 1 ;; esac
 # бета — флаг игры, а не канал: обновляется так же, как выбранный канал
 BETA=${BETA:-}
 [ -n "$BETA" ] && SUFFIX="$SUFFIX-beta"
+[ -n "$BETA" ] && [ "$CHANNEL" = web ] && { echo "BETA — флаг игры, а в веб-версии игры нет" >&2; exit 1; }
 IFS=. read -r MA MI PA <<<"$VERSION"
 CODE=$((MA * 10000 + MI * 100 + PA))
 
@@ -63,6 +68,54 @@ sed -i "s/'__ENGINE_HASH__'/'$ENGINE_HASH'/" www/index.html
    --log-level=warning --outfile=app/www/game-rules.js)
 cp ../wasm/sweph.mjs cities.json sky.json bodies.json www/
 cp -R ../game www/
+
+# ----- веб-версия: www/ → сайт -----
+# Игры нет (её шаги — плагин Android), значит и её файлов. Страницам —
+# манифест и метки «приложения с экрана Домой» для iPhone, экрану дня —
+# отступ под строку состояния (black-translucent кладёт страницу под неё).
+# sw.js получает список файлов и имя кэша по их отпечатку: любая правка
+# любого файла — новый кэш, и телефон скачивает версию целиком.
+if [ "$CHANNEL" = web ]; then
+  # картинку корабля держит скрытая кнопка игры на экране дня: браузер
+  # грузит <img> и у скрытой кнопки — без файла будет 404 при каждом открытии
+  find www/game -type f ! -path 'www/game/img/ship_1seat.webp' -delete
+  find www/game -type d -empty -delete
+  rm -f www/game.html www/game-rules.js
+  cp web/manifest.webmanifest web/icon-180.png web/icon-192.png web/icon-512.png www/
+  node - <<'JS'
+const fs = require('fs');
+const head = `<link rel="manifest" href="manifest.webmanifest" crossorigin="use-credentials">
+<meta name="theme-color" content="#12162A">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Astrolab">
+<link rel="apple-touch-icon" href="icon-180.png">
+`;
+const inject = (file, extra) => {
+  const html = fs.readFileSync(file, 'utf8');
+  if (!html.includes('</head>')) throw new Error(`${file}: нет </head>`);
+  fs.writeFileSync(file, html.replace('</head>', head + (extra || '') + '</head>'));
+};
+inject('www/index.html', '<style>.screen { padding-top: calc(16px + env(safe-area-inset-top)); }</style>\n');
+inject('www/sky.html');
+JS
+  FILES=$(cd www && find . -type f ! -name sw.js | sed 's|^\./||' | LC_ALL=C sort)
+  CACHE="astrolab-day-$VERSION-$(cd www && sha256sum $FILES | sha256sum | cut -c1-12)"
+  node - "$CACHE" $FILES <<'JS'
+const fs = require('fs');
+const [cache, ...files] = process.argv.slice(2);
+const sw = fs.readFileSync('web/sw.js', 'utf8');
+if (!sw.includes("'__SW_CACHE__'") || !sw.includes('__SW_FILES__')) throw new Error('web/sw.js: нет меток __SW_CACHE__ / __SW_FILES__');
+fs.writeFileSync('www/sw.js', sw.replace("'__SW_CACHE__'", JSON.stringify(cache)).replace('__SW_FILES__', JSON.stringify(['./', ...files])));
+JS
+  [ "${1:-}" = www ] && { echo "www/ собран, версия $VERSION, канал web, кэш $CACHE"; exit 0; }
+  OUT="dist/astrolab-day-$VERSION-web.tar.gz"
+  tar --owner=0 --group=0 --numeric-owner -czf "$OUT" -C www .
+  echo "$OUT ($(du -h "$OUT" | cut -f1)), версия $VERSION, кэш $CACHE"
+  exit 0
+fi
+
 [ "${1:-}" = www ] && { echo "www/ собран, версия $VERSION, канал $CHANNEL${BETA:+, бета}"; exit 0; }
 
 npx cap sync android >/dev/null

@@ -1,0 +1,17 @@
+{
+  "name": "Astrolab — прогноз на день",
+  "short_name": "Astrolab",
+  "description": "Прогноз на день по дате рождения. Считается в телефоне, данные рождения никуда не уходят.",
+  "lang": "ru",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#12162A",
+  "theme_color": "#12162A",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}

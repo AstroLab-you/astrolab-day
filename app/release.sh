@@ -9,7 +9,9 @@
 #    что в APK (этого требует AGPL). История приватного репозитория туда
 #    не попадает: только снимки по версиям.
 # 3. Создаёт релиз v<версия> с APK — его находит кнопка «Проверить
-#    обновление» в приложении.
+#    обновление» в приложении — и с веб-версией (CHANNEL=web, …-web.tar.gz).
+#    Оба файла сайт забирает сам при выкатке (deploy/publish.sh): APK —
+#    в «Скачать APK», веб-версию — на astrolab.you/app/ для iPhone.
 # 4. Собирает ту же версию для RuStore (dist/…-rustore.apk) — её загружают
 #    в консоль RuStore.
 #
@@ -35,6 +37,8 @@ fi
 
 ./build.sh
 APK="dist/astrolab-day-$VERSION.apk"
+CHANNEL=web ./build.sh
+WEB="dist/astrolab-day-$VERSION-web.tar.gz"
 
 # снимок исходников: ровно то, что в git, без node_modules, эфемерид и сборок
 if [ -d "$PUB/.git" ]; then git -C "$PUB" pull -q --ff-only || true
@@ -46,7 +50,7 @@ git -C "$PUB" add -A
 git -C "$PUB" -c user.name="$(git config user.name)" -c user.email="$(git config user.email)" \
   commit -q -m "Версия $VERSION" -m "$NOTES" || echo "исходники не менялись"
 git -C "$PUB" push -q origin HEAD:main
-gh release create "v$VERSION" "$APK" --repo "$REPO" --title "Версия $VERSION" --notes "$NOTES" --target "$(git -C "$PUB" rev-parse HEAD)"
+gh release create "v$VERSION" "$APK" "$WEB" --repo "$REPO" --title "Версия $VERSION" --notes "$NOTES" --target "$(git -C "$PUB" rev-parse HEAD)"
 echo "Готово: https://github.com/$REPO/releases/tag/v$VERSION (исходники из $SRC_SHA)"
 
 # та же версия для RuStore: без ссылок на APK со стороны, обновляет магазин.

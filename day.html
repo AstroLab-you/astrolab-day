@@ -34,6 +34,10 @@
   статистика. Шаги считает телефон (плагин Steps в app/android); ими же
   играет game.html — он читает их сам.
 
+  Веб-версия (CHANNEL=web, astrolab.you/app/ — для iPhone): та же
+  страница без игры и шагов, с service worker (app/web/sw.js) для работы
+  без сети и карточкой «Добавьте на экран „Домой“» в Safari.
+
   Данные — в блоке #day-data, их кладёт src/day.ts: настоящие транзиты
   за семь дней (сегодня и шесть предыдущих, вперёд не показываем).
   Методика ещё на согласовании у астролога, это прототип. Колесо сверху — небо выбранного дня, его
@@ -932,6 +936,15 @@
   // хранятся в телефоне, а расчёт идёт здесь же, в фоновом потоке.
   const EMBEDDED = (() => { try { return JSON.parse(document.getElementById('day-data').textContent); } catch (e) { return null; } })();
   const APP = !EMBEDDED;
+  // Канал — откуда приложение ставят. github: обновления проверяются по
+  // релизам открытого репозитория; rustore: обновляет RuStore, а ссылок на
+  // скачивание APK со стороны нет — этого требуют правила магазина;
+  // web: веб-версия с сайта (astrolab.you/app/) — для iPhone, ставится на
+  // экран «Домой» и обновляется сама (sw.js). У неё нет плагинов телефона:
+  // ни шагов, ни игры на них.
+  // Подставляет app/build.sh (CHANNEL=… ./build.sh); в прототипе — github.
+  const APP_CHANNEL = (c => ['rustore', 'web'].includes(c) ? c : 'github')('__APP_CHANNEL__');
+  const WEB = APP && APP_CHANNEL === 'web';
   let DATA = EMBEDDED;
   const REDUCED = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   let current = DATA ? DATA.days.length - 1 : 0;   // сегодня — последний день, вперёд не показываем
@@ -1010,8 +1023,10 @@
   const natalPanel = document.getElementById('natal-panel'), mNatal = document.getElementById('m-natal');
   // верхняя строка показывается до замера высоты шапки (ниже), чтобы колесо встало на место
   el.topbar.hidden = !APP;
-  // небу нужен движок, игре — шаги телефона: в прототипе обоих экранов нет
-  document.getElementById('go-sky').hidden = document.getElementById('go-game').hidden = !APP;
+  // небу нужен движок, игре — шаги телефона: в прототипе обоих экранов нет,
+  // в веб-версии нет игры и шагов — шаги считает только плагин Android
+  document.getElementById('go-sky').hidden = !APP;
+  document.getElementById('go-game').hidden = document.getElementById('m-game').hidden = el.mSteps.hidden = !APP || WEB;
 
   // ===== РЕНДЕР =====
   function renderHeader(day) {
@@ -1313,11 +1328,6 @@
   // прогноз, посчитанный утром старым движком, потому что номер версии
   // не менялся. Теперь любой новый расчёт сбрасывает сохранённый.
   const ENGINE_HASH = '__ENGINE_HASH__';
-  // Канал — откуда приложение ставят. github: обновления проверяются по
-  // релизам открытого репозитория; rustore: обновляет RuStore, а ссылок на
-  // скачивание APK со стороны нет — этого требуют правила магазина.
-  // Подставляет app/build.sh (CHANNEL=rustore ./build.sh); в прототипе — github.
-  const APP_CHANNEL = '__APP_CHANNEL__' === 'rustore' ? 'rustore' : 'github';
   const RUSTORE_URL = 'https://www.rustore.ru/catalog/app/you.astrolab.day';
   const RELEASES_API = 'https://api.github.com/repos/AstroLab-you/astrolab-day/releases/latest';
   const PROFILE_KEY = 'astrolab_day_profile', CACHE_KEY = 'astrolab_day_forecast';
@@ -1526,7 +1536,7 @@
   const ringEl = { btn: document.getElementById('go-game'), svg: document.getElementById('game-ring'), fill: document.getElementById('game-ring-fill') };
   let gameRules = null;
   async function refreshGameRing() {
-    if (!APP) return;
+    if (!APP || WEB) return;
     const save = store.get('astrolab_game');
     if (!save) return;   // игра не начата — кнопка без кольца
     try {
@@ -1837,7 +1847,10 @@
   // Ссылка всегда на RuStore — и из сборки для GitHub: друга ведём в магазин,
   // там приложение обновляется само. В приложении — системное окно (плагин
   // Share), в браузере — navigator.share, где его нет — копируем ссылку.
-  const SHARE_TEXT = `Astrolab — прогноз на день по дате рождения. Скачать в RuStore: ${RUSTORE_URL}`;
+  // Из веб-версии делятся чаще всего с владельцами iPhone, а им RuStore
+  // ни к чему: ссылка — на окно «Приложение» сайта, там выбор для обоих.
+  const SHARE_TEXT = WEB ? 'Astrolab — прогноз на день по дате рождения. Для iPhone и Android: https://astrolab.you/#app'
+    : `Astrolab — прогноз на день по дате рождения. Скачать в RuStore: ${RUSTORE_URL}`;
   const SharePlugin = (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Share) || null;
   // подпись под кнопкой на 4 секунды сообщает, что ссылка скопирована
   // (у строки под сферами подпись пустая — и после сообщения снова пустеет)
@@ -1855,12 +1868,13 @@
     } catch (e) {
       if (e && e.name === 'AbortError') return;   // закрыл окно, ничего не выбрав
       try { await navigator.clipboard.writeText(SHARE_TEXT); shareSay(sub, 'Ссылка скопирована — вставьте её в сообщение'); }
-      catch { shareSay(sub, RUSTORE_URL); }
+      catch { shareSay(sub, WEB ? 'https://astrolab.you/#app' : RUSTORE_URL); }
     }
   }
   document.getElementById('m-share').addEventListener('click', () => shareApp('menu', document.getElementById('m-share-sub')));
   const shareRow = document.getElementById('share-row');
   shareRow.hidden = !APP;
+  if (WEB) document.getElementById('m-share-sub').textContent = 'Отправить другу ссылку на Astrolab';
   shareRow.addEventListener('click', () => shareApp('day', document.getElementById('share-row-sub')));
 
   // тап: нет разрешения — спросить; есть — раскрыть или свернуть шаги по часам
@@ -1986,13 +2000,14 @@
   }
   // пункт меню — div с ролью кнопки: ссылка «Скачать» внутри должна оставаться ссылкой.
   // Из RuStore — страница приложения в магазине: обновляет он сам.
-  const onUpdateItem = () => APP_CHANNEL === 'rustore' ? window.open(RUSTORE_URL, '_blank') : checkUpdate(false);
+  const onUpdateItem = () => APP_CHANNEL === 'rustore' ? window.open(RUSTORE_URL, '_blank') : WEB ? checkWebUpdate() : checkUpdate(false);
   el.checkUpdate.addEventListener('click', (e) => { if (!e.target.closest('a')) onUpdateItem(); });
   el.checkUpdate.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onUpdateItem(); } });
   // «Перейти на сайт»: ссылка открывается сама, здесь только счёт —
   // сколько людей приложение приводит на сайт (событие site.open)
   document.getElementById('go-site').addEventListener('click', () => track('site.open', { from: 'menu' }));
   if (APP_CHANNEL === 'rustore') el.checkUpdate.querySelector('.menu-title').textContent = 'Обновления — в RuStore';
+  if (WEB) el.checkUpdate.querySelector('.menu-title').textContent = 'Обновления';
 
   // ===== СТАТИСТИКА ИСПОЛЬЗОВАНИЯ =====
   // Что открывают и как часто — на наш сервер в Москве (backend, модуль app).
@@ -2003,7 +2018,12 @@
   // в меню. До ответа ничего не копится и не уходит.
   // События копятся в памяти телефона и уходят пачкой — при открытии,
   // через несколько секунд после действий и при сворачивании.
-  const API_BASE = (() => { try { return localStorage.getItem('astrolab_api'); } catch (e) { return null; } })() || 'https://astrolab.you/api';
+  // Веб-версия ходит на свой же сайт: стенд — на стенд, прод — на прод
+  // (CSP сайта пускает запросы только к себе). APK — всегда на прод.
+  const API_BASE = (() => { try { return localStorage.getItem('astrolab_api'); } catch (e) { return null; } })()
+    || (WEB ? location.origin + '/api' : 'https://astrolab.you/api');
+  // веб-версия в статистике — отдельной строкой версий: «0.12.0-web»
+  const STATS_VERSION = WEB ? APP_VERSION + '-web' : APP_VERSION;
   const INSTALL_KEY = 'astrolab_install', QUEUE_KEY = 'astrolab_events', STATS_OFF_KEY = 'astrolab_stats_off', CONSENT_KEY = 'astrolab_stats_consent';
   // до 0.9.1 статистика шла по умолчанию: кто её выключал, тот уже ответил «нет»
   if (APP && store.get(CONSENT_KEY) == null && store.get(STATS_OFF_KEY) === true) store.set(CONSENT_KEY, false);
@@ -2032,7 +2052,7 @@
       // keepalive — чтобы пачка ушла, даже если приложение сворачивают прямо сейчас
       const send = events => fetch(API_BASE + '/app/events', { method: 'POST', keepalive: !!leaving,
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ install: installId(), version: APP_VERSION, events }) });
+        body: JSON.stringify({ install: installId(), version: STATS_VERSION, events }) });
       let r = await send(batch);
       // 400 — сервер старше приложения и не знает какого-то события. Шлём
       // группами по видам: незнакомое пропадёт, остальное дойдёт. Групп не
@@ -2164,7 +2184,8 @@
   }
 
   if (APP) {
-    el.updateStatus.textContent = APP_CHANNEL === 'rustore' ? `Версия ${APP_VERSION}. RuStore обновляет приложение сам.` : `Версия ${APP_VERSION}`;
+    el.updateStatus.textContent = APP_CHANNEL === 'rustore' ? `Версия ${APP_VERSION}. RuStore обновляет приложение сам.`
+      : WEB ? `Версия ${APP_VERSION}. Обновляется сама, когда есть интернет.` : `Версия ${APP_VERSION}`;
     el.wheelCard.hidden = true;   // данные рождения — в меню
     el.moonChip.disabled = false;   // плашка с Луной открывает лунный календарь
     // возврат с «Неба» — не новое открытие приложения; без согласия track() ничего не пишет
@@ -2178,6 +2199,62 @@
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible' && profile && DATA && DATA.generated.today !== todayIn(deviceTz())) compute();
     });
+    if (WEB) startWeb();
+  }
+
+  // ===== ВЕБ-ВЕРСИЯ (iPhone) =====
+  // Ставится с сайта на экран «Домой» и открывается без адресной строки.
+  // Без сети работает так же, как APK: файлы версии кэширует sw.js.
+  // Новая версия на сайте — новый sw.js; он скачивает её в фоне, а встаёт
+  // она там, где человек этого не заметит: при старте страницы (ещё ничего
+  // не трогали) или когда приложение свернули. Не посреди ввода данных.
+  let swReg = null;
+  function startWeb() {
+    offerInstallHint();
+    if (!('serviceWorker' in navigator)) return;
+    const hadController = !!navigator.serviceWorker.controller;
+    let reloading = false;
+    // первая установка тоже меняет controller — но перезагружать незачем
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!hadController || reloading) return;
+      reloading = true; location.reload();
+    });
+    const settle = w => w && w.postMessage('skip-waiting');
+    navigator.serviceWorker.register('sw.js').then(reg => {
+      swReg = reg;
+      if (!hadController) return;
+      if (reg.waiting && el.settings.hidden) settle(reg.waiting);
+      reg.addEventListener('updatefound', () => {
+        const w = reg.installing;
+        if (w) w.addEventListener('statechange', () => {
+          if (w.state === 'installed') el.updateStatus.textContent = `Версия ${APP_VERSION}. Новая скачана — встанет при следующем открытии.`;
+        });
+      });
+    }).catch(() => { /* без воркера — просто без работы офлайн */ });
+    document.addEventListener('visibilitychange', () => {
+      if (!swReg) return;
+      if (document.visibilityState === 'hidden') settle(swReg.waiting);
+      else swReg.update().catch(() => {});   // открыли снова — не вышло ли новой
+    });
+  }
+  // пункт меню «Обновления»: проверить сейчас
+  async function checkWebUpdate() {
+    if (!swReg) return;
+    el.updateStatus.textContent = `Версия ${APP_VERSION}. Проверяю…`;
+    try { await swReg.update(); } catch (e) { el.updateStatus.textContent = `Версия ${APP_VERSION}. Нет связи — проверю, когда появится интернет.`; return; }
+    const w = swReg.installing || swReg.waiting;
+    if (!w) { el.updateStatus.textContent = `Версия ${APP_VERSION} — последняя.`; return; }
+    el.updateStatus.textContent = `Версия ${APP_VERSION}. Загружаю новую…`;
+    const go = () => { if (w.state === 'installed') w.postMessage('skip-waiting'); };
+    go(); w.addEventListener('statechange', go);
+  }
+  // Safari на iPhone не предлагает установку сам: подсказываем один раз
+  // карточкой над экраном дня (крестик — больше не показывать)
+  function offerInstallHint() {
+    const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    if (!ios || navigator.standalone) return;
+    offerNotice({ key: 'install-ios', kicker: 'Как приложение', title: 'Добавьте на экран «Домой»',
+      body: 'Нажмите «Поделиться» в Safari (квадрат со стрелкой) и выберите «На экран „Домой“». Прогноз будет открываться иконкой, как приложение, и без интернета.' });
   }
 </script>
 <script>
