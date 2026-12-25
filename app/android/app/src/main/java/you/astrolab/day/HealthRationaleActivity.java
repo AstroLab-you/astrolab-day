@@ -24,7 +24,7 @@ public class HealthRationaleActivity extends Activity {
         t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
         t.setLineSpacing(0, 1.25f);
         t.setText("Astrolab читает из Health Connect только число шагов — чтобы показать, "
-            + "сколько и в какие часы вы прошли за день, и для игры «полёт к планетам».\n\n"
+            + "сколько шагов набралось за день и в какие часы, и для игры «полёт к планетам».\n\n"
             + "Шаги остаются в телефоне: на сервер они не уходят и в статистику не попадают. "
             + "Записывать что-либо в Health Connect приложение не умеет.\n\n"
             + "Отозвать доступ можно в любой момент в настройках Health Connect.\n\n"

@@ -19,7 +19,9 @@
 #    (sky.html), его звёздный справочник (sky.json) и таблица «ещё в
 #    космосе» — кометы, астероиды, зонды (bodies.json), экран игры
 #    (game.html) с правилами (game-rules.js, esbuild из src/game.ts)
-#    и картинками (game/, у арта своя лицензия — game/LICENSE).
+#    и картинками (game/, у арта своя лицензия — game/LICENSE), «Вопросы
+#    о тебе» — каталог (questions.json, собирается из базы знаний, руками
+#    не править) и сборка ответа (questions.js, esbuild из src/questions.ts).
 # 2. Capacitor переносит www/ в Android-проект, Gradle собирает APK,
 #    подписанный ключом из ~/.config/astrolab-day/keystore.properties.
 #
@@ -66,7 +68,12 @@ grep -q "'__ENGINE_HASH__'" www/index.html || { echo "day.html: нет метк�
 sed -i "s/'__ENGINE_HASH__'/'$ENGINE_HASH'/" www/index.html
 (cd .. && npx esbuild src/game.ts --bundle --format=esm --platform=browser --target=chrome90 \
    --log-level=warning --outfile=app/www/game-rules.js)
+(cd .. && npx esbuild src/questions.ts --bundle --format=esm --platform=browser --target=chrome90 \
+   --log-level=warning --outfile=app/www/questions.js)
 cp ../wasm/sweph.mjs cities.json sky.json bodies.json www/
+# тексты ответов — наш продукт, в открытый снимок исходников (release.sh) они не идут;
+# без файла приложение собирается, раздел вопросов просто не показывается
+if [ -f questions.json ]; then cp questions.json www/; else echo "build.sh: нет questions.json — раздел вопросов будет скрыт" >&2; fi
 cp -R ../game www/
 
 # ----- веб-версия: www/ → сайт -----

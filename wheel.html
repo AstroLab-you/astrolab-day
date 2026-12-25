@@ -423,7 +423,7 @@
         el('textPath',{href:'#w-arc-path',startOffset:'50%'},arcT);
         setCenterText(centerText);
         if(SKY){
-          const cta=el('text',{x:cx,y:cy+R_CENTER-34,class:'w-center-cta'},svg); cta.textContent='небо над вами ›';
+          const cta=el('text',{x:cx,y:cy+R_CENTER-34,class:'w-center-cta'},svg); cta.textContent='небо над тобой ›';
           // тап, который пропустил сборку, не должен тут же увести на «Небо»
           const toSky=e=>{ e.stopPropagation(); if(introAnim || performance.now()-introSkippedAt<700) return; parent.postMessage({type:'sky'},'*'); };
           [center,fo,cta].forEach(n=>n.addEventListener('click',toSky));
@@ -515,7 +515,7 @@
     /* ===== КАРТОЧКА ===== */
     function renderCard(){
       if(!selBody&&selAspect===null&&selSign===null&&selHouse===null){
-        card.innerHTML='<div class="wc-hint">Выберите планету, аспект, знак или дом на круге</div>'; return;
+        card.innerHTML='<div class="wc-hint">Выбери планету, аспект, знак или дом на круге</div>'; return;
       }
       if(selBody){
         const b=bodyById[selBody];

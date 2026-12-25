@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
-<title>Небо над вами</title>
+<title>Небо над тобой</title>
 <!--
   ===== НЕБО НАД ВАМИ — ПРОТОТИП =====
 
@@ -197,7 +197,7 @@
 
 <header class="sky-top">
   <button class="sky-back" id="back" type="button" aria-label="Назад">‹</button>
-  <div class="sky-title"><b>Небо над вами</b><small id="place">Определяем место…</small></div>
+  <div class="sky-title"><b>Небо над тобой</b><small id="place">Определяем место…</small></div>
   <button class="sky-mode" id="mode" type="button">Пальцем</button>
 </header>
 <p class="sky-hint" id="hint" aria-live="polite"></p>
@@ -225,7 +225,7 @@
   const sideWord = az => POINT_WORDS[Math.round(az / 45) % 8];
   // для карточки: факт о теле (проверяемый) и что оно значит в астрологии
   const INFO = {
-    sun:     { fact: 'Звезда, вокруг которой летит Земля. В неё поместилось бы больше миллиона Земель.', astro: 'В астрологии — воля и жизненная сила: то, ради чего вы стараетесь.' },
+    sun:     { fact: 'Звезда, вокруг которой летит Земля. В неё поместилось бы больше миллиона Земель.', astro: 'В астрологии — воля и жизненная сила: то, ради чего ты стараешься.' },
     moon:    { fact: 'Спутник Земли. Всегда повёрнута к нам одной стороной и светится отражённым светом Солнца.', astro: 'В астрологии — настроение и чувства, ощущение дома и безопасности.' },
     mercury: { fact: 'Самая маленькая планета и ближайшая к Солнцу: год на ней длится 88 земных суток.', astro: 'В астрологии — мысли, разговоры, договорённости и дороги.' },
     venus:   { fact: 'Самая яркая точка неба после Луны. Под её облаками жара больше 460 °C.', astro: 'В астрологии — любовь, удовольствие, красота и деньги.' },
@@ -350,7 +350,7 @@
     const src = place.source === 'birth' ? ' · место рождения' : '';
     if (!cities) { ui.place.textContent = 'Определяем место…'; return; }
     const c = nearestCity(place.lat, place.lon);
-    ui.place.textContent = (c ? (c.km < 30 ? c.name : `${Math.round(c.km)} км от: ${c.name}`) : 'Ваше место') + src;
+    ui.place.textContent = (c ? (c.km < 30 ? c.name : `${Math.round(c.km)} км от: ${c.name}`) : 'Твоё место') + src;
   }
   function locate() {
     if (!navigator.geolocation) return fallbackPlace();
@@ -365,7 +365,7 @@
     if (place) { showPlace(); return; }
     const prof = store.get('astrolab_day_profile');
     if (prof && prof.place) { place = { lat: prof.place.lat, lon: prof.place.lon, at: Date.now(), source: 'birth' }; showPlace(); refreshFrames();
-      say('Не удалось определить место по GPS — небо показано для места рождения. Разрешите геолокацию, чтобы видеть своё.'); }
+      say('Не удалось определить место по GPS — небо показано для места рождения. Разреши геолокацию, чтобы видеть своё.'); }
     else { place = { lat: 55.75, lon: 37.62, at: Date.now(), source: 'default' }; showPlace(); refreshFrames(); say('Место не определено — небо показано для Москвы.'); }
   }
 
@@ -597,16 +597,16 @@
   function chooseMode(initial) {
     if (gotAbsolute || gotRelative) {
       mode = gotAbsolute || iosNorth != null ? 'compass' : 'tilt';
-      if (IOS_ASK && mode === 'tilt') say('Наведите телефон на небо. Чтобы небо встало по сторонам света, подержите телефон секунду почти плашмя. Если картинка сдвинута — проведите пальцем влево или вправо.', 9000);
+      if (IOS_ASK && mode === 'tilt') say('Наведи телефон на небо. Чтобы небо встало по сторонам света, подержи телефон секунду почти плашмя. Если картинка сдвинута — проведи пальцем влево или вправо.', 9000);
       else say(mode === 'compass'
-        ? 'Наведите телефон на небо. Если картинка сдвинута — проведите пальцем влево или вправо, чтобы подправить компас. Уплывает — поводите телефоном восьмёркой.'
-        : 'Компас недоступен: проведите пальцем влево или вправо, чтобы развернуть небо по сторонам света.', 9000);
+        ? 'Наведи телефон на небо. Если картинка сдвинута — проведи пальцем влево или вправо, чтобы подправить компас. Уплывает — поводи телефоном восьмёркой.'
+        : 'Компас недоступен: проведи пальцем влево или вправо, чтобы развернуть небо по сторонам света.', 9000);
     } else if (IOS_ASK) {
       mode = 'drag';
-      say('Чтобы небо поворачивалось вслед за телефоном, нажмите «Датчики» внизу и разрешите доступ к движению. Пока — водите пальцем.', 9000);
+      say('Чтобы небо поворачивалось вслед за телефоном, нажми «Датчики» внизу и разреши доступ к движению. Пока — води пальцем.', 9000);
     } else {
       mode = 'drag';
-      say('Датчиков нет — водите небо пальцем.', 6000);
+      say('Датчиков нет — води небо пальцем.', 6000);
     }
     ui.mode.textContent = mode === 'drag' ? 'Датчики' : 'Пальцем';
     ui.mode.hidden = !(gotAbsolute || gotRelative || IOS_ASK);
@@ -617,7 +617,7 @@
     if (mode === 'drag' && IOS_ASK && !gotRelative) {
       let answer = 'denied';
       try { answer = await DeviceOrientationEvent.requestPermission(); } catch (e) { /* отказ или не по нажатию */ }
-      if (answer !== 'granted') { say('Доступ к движению не дан — водите небо пальцем.', 6000); return; }
+      if (answer !== 'granted') { say('Доступ к движению не дан — води небо пальцем.', 6000); return; }
       setTimeout(() => chooseMode(false), 1000);
       return;
     }
@@ -927,7 +927,7 @@
     if (dwell.id) parts.push(nameOf(dwell.id));
     if (con) parts.push('созвездие ' + con.ru);
     const where = sideWord(v.az) + (v.alt < 0 ? ', под горизонтом' : '');
-    const holding = dwell.id && !dwell.done && !dwell.lostAt ? ' · держите…' : '';
+    const holding = dwell.id && !dwell.done && !dwell.lostAt ? ' · держи…' : '';
     ui.aim.textContent = (parts.length ? parts.join(' · ') + ' — ' : '') + where + holding;
   }
 
@@ -994,7 +994,7 @@
       : km >= 1e6 ? `${(km / 1e6).toFixed(1).replace('.', ',')} млн км` : `${(Math.round(km / 100) * 100).toLocaleString('ru-RU')} км`;
     const mins = Math.round(sec / 60), hrs = Math.floor(mins / 60);
     const light = sec < 60 ? `${sec.toFixed(1).replace('.', ',')} секунды` : mins < 60 ? `${mins} мин` : `${hrs} ч${mins % 60 ? ` ${mins % 60} мин` : ''}`;
-    return `Сейчас до ${her ? 'неё' : 'него'} <b>${dist}</b>: ${signal ? `радиосигнал оттуда идёт ${light}` : `свет, который вы видите, вышел оттуда ${light} назад`}.`;
+    return `Сейчас до ${her ? 'неё' : 'него'} <b>${dist}</b>: ${signal ? `радиосигнал оттуда идёт ${light}` : `свет, который ты видишь, вышел оттуда ${light} назад`}.`;
   }
 
   // Рисунки — инлайн-SVG по мотивам фотографий: диск, полосы, кольца,
@@ -1085,8 +1085,8 @@
       <p class="sky-fact">${INFO[id].fact}</p>
       ${ph ? `<p class="sky-row">Фаза: <b>${ph.name}</b>, освещено ${Math.round(ph.lit * 100)}%</p>` : ''}
       ${b.dist ? `<p class="sky-row">${distanceLine(id, b.dist)}</p>` : ''}
-      ${retro ? `<p class="sky-note">Сейчас ретроград: с Земли кажется, что планета пятится по зодиаку. Это эффект обгона — как соседний поезд, который будто едет назад, когда ваш его обгоняет.</p>` : ''}
-      <p class="sky-row">${where}${house ? ` · в вашей карте — <b>${house}-й дом</b> (${HOUSE_ABOUT[house]})` : ''}</p>
+      ${retro ? `<p class="sky-note">Сейчас ретроград: с Земли кажется, что планета пятится по зодиаку. Это эффект обгона — как соседний поезд, который будто едет назад, когда твой его обгоняет.</p>` : ''}
+      <p class="sky-row">${where}${house ? ` · в твоей карте — <b>${house}-й дом</b> (${HOUSE_ABOUT[house]})` : ''}</p>
       <p class="sky-row">Знак: <b>${SIGNS[sign]}</b> · на небе: <b>созвездие ${conName}</b></p>
       ${same ? '' : `<p class="sky-note">Знак и созвездие разные — это не ошибка. Знаки отсчитываются от точки весеннего равноденствия, а она из-за прецессии ползёт по небу на 1° за 72 года; со времён, когда знаки совпадали с созвездиями, она ушла почти на целое созвездие.</p>`}
       <p class="sky-astro">${INFO[id].astro}</p>
@@ -1185,7 +1185,7 @@
   // про прицел — один раз, после подсказки о датчиках
   setTimeout(() => {
     if (store.get('astrolab_sky_aim_hint')) return;
-    say('Наведите прицел на планету и подержите — через 3 секунды откроется её карточка.', 8000);
+    say('Наведи прицел на планету и подержи — через 3 секунды откроется её карточка.', 8000);
     store.set('astrolab_sky_aim_hint', true);
   }, 11000);
   if (!engine) say('Планеты считаются только в приложении.', 8000);

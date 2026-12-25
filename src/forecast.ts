@@ -28,6 +28,7 @@
 import { eph, constants as c } from './eph.ts';
 import { calculateNatal, position, houseOf, type NatalChart, type NatalInput } from './natal.ts';
 import { localToUtc } from './time.ts';
+import { mainPlanet } from './main-planet.ts';
 
 export type ForecastInput = {
   natal: NatalInput;
@@ -88,8 +89,8 @@ const SPHERES: { id: string; name: string; main: number; sec: number | null; sig
 
 const NAME: Record<P, string> = { sun: 'Солнце', moon: 'Луна', mercury: 'Меркурий', venus: 'Венера', mars: 'Марс', jupiter: 'Юпитер', saturn: 'Сатурн', uranus: 'Уран', neptune: 'Нептун', pluto: 'Плутон' };
 // «к вашему Солнцу», «с вашим Солнцем»
-const DAT: Record<N, string> = { sun: 'вашему Солнцу', moon: 'вашей Луне', mercury: 'вашему Меркурию', venus: 'вашей Венере', mars: 'вашему Марсу', jupiter: 'вашему Юпитеру', saturn: 'вашему Сатурну', uranus: 'вашему Урану', neptune: 'вашему Нептуну', pluto: 'вашему Плутону', asc: 'вашему Асценденту', mc: 'вашему MC' };
-const INS: Record<N, string> = { sun: 'вашим Солнцем', moon: 'вашей Луной', mercury: 'вашим Меркурием', venus: 'вашей Венерой', mars: 'вашим Марсом', jupiter: 'вашим Юпитером', saturn: 'вашим Сатурном', uranus: 'вашим Ураном', neptune: 'вашим Нептуном', pluto: 'вашим Плутоном', asc: 'вашим Асцендентом', mc: 'вашим MC' };
+const DAT: Record<N, string> = { sun: 'твоему Солнцу', moon: 'твоей Луне', mercury: 'твоему Меркурию', venus: 'твоей Венере', mars: 'твоему Марсу', jupiter: 'твоему Юпитеру', saturn: 'твоему Сатурну', uranus: 'твоему Урану', neptune: 'твоему Нептуну', pluto: 'твоему Плутону', asc: 'твоему Асценденту', mc: 'твоему MC' };
+const INS: Record<N, string> = { sun: 'твоим Солнцем', moon: 'твоей Луной', mercury: 'твоим Меркурием', venus: 'твоей Венерой', mars: 'твоим Марсом', jupiter: 'твоим Юпитером', saturn: 'твоим Сатурном', uranus: 'твоим Ураном', neptune: 'твоим Нептуном', pluto: 'твоим Плутоном', asc: 'твоим Асцендентом', mc: 'твоим MC' };
 const ASP_PHRASE: Record<AspectType, string> = { conjunction: 'в соединении с', sextile: 'в секстиле к', square: 'в квадрате к', trine: 'в трине к', opposition: 'в оппозиции к' };
 /* ===== СТРОКИ ВЛИЯНИЙ ВНУТРИ ПОЛОСЫ (решение 20.11.2026) =====
  * Строка = что происходит (планета неба и тон) + где (по полосе, в которой
@@ -578,6 +579,7 @@ export function buildForecast(inp: ForecastInput) {
     generated: { today: todayYmd, tz: nowTz, ms: timing },
     natal: {
       angles: natal.angles, houses: natal.houses,
+      main: mainPlanet(natal),   // главная планета карты, как в разборах (natal_chart.py, «ДОМИНАНТЫ»)
       points: NATAL_POINTS.map(n => ({ id: n, lon: natalLon[n] })),
       // для «Персональной натальной карты» в меню: только расчёт, без толкований.
       // system: P — Плацидус, O — Порфирий (за полярным кругом)
